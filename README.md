@@ -4,7 +4,7 @@ This course project measures how grouped-query attention (GQA) changes KV cache 
 
 ## Proposed revised team responsibilities
 
-This proposal accounts for completed work as well as remaining tasks. Replace Teammate B with a name after the team agrees. Each member owns an experiment, writes the corresponding paper sections, prepares their presentation material, and speaks for approximately one third of the talk.
+This proposal accounts for completed work as well as remaining tasks. Each member owns an experiment, writes the corresponding paper sections, prepares their presentation material, and speaks for approximately one third of the talk.
 
 ### Completed work
 
@@ -26,24 +26,24 @@ Yuheng has completed the early-position retrieval grid and the missing-answer co
 | Owner | Experimental contribution | Paper contribution | Presentation contribution |
 | --- | --- | --- | --- |
 | Charles | Own the completed MHA/GQA measurements and shared BF16/FP8 baseline. Finalize memory figures, explain measurement boundaries, and document the existing setup. | Draft the common experimental setup and MHA/GQA methods/results. Cover GQA and MQA in related work. | Explain the research question, KV formula, controlled comparison, and measured memory savings. |
-| Teammate B | Independently reproduce a small BF16/FP8 subset, then own retrieval with plausible distractor codes. Implement the revised fixture, run both cache settings, and analyze paired outcomes. | Draft quantized-cache methods/results and the distractor experiment. Cover cache quantization and PagedAttention in related work. | Explain FP8 settings, cache capacity, and retrieval with distractors. |
+| Logan Bledsoe | Independently reproduce a small BF16/FP8 subset, then own retrieval with plausible distractor codes. Implement the revised fixture, run both cache settings, and analyze paired outcomes. | Draft quantized-cache methods/results and the distractor experiment. Cover cache quantization and PagedAttention in related work. | Explain FP8 settings, cache capacity, and retrieval with distractors. |
 | Yuheng | Own the completed early-position retrieval and missing-answer control with its paired present-answer prompts. Review scoring and failures. | Draft evaluation details, early-position and missing-answer methods/results, effective-context analysis, limitations, and a conclusion draft. Cover StreamingLLM and H₂O in related work. | Explain reliability, effective context, the ceiling effect, abstention bias in the missing-answer control, and limitations. |
 
-### B's follow-up experiment
+### Logan's follow-up experiment
 
 Use an archive containing several named records with different six-digit codes. Ask for the code of one specified record, and give distractor records the same format as the target. Exactly one record must match the requested name. Verify that the expected code appears only in its target record.
 
 Start with a 512-token pilot at 10%, 50%, and 90% depth using five trials per depth and both BF16 and FP8. Freeze the prompt and scoring after reviewing the pilot. A bounded main grid is 512, 4,096, 16,384, and 32,752 tokens, three depths, and ten fresh trials per cell, giving 120 cases per condition. Keep the existing checkpoint and runtime configuration. Label this as a separate retrieval task.
 
-B's follow-up requires changes to fixture generation and scoring beyond the current needle.py CLI. Each owner should keep the new task clearly identified and save the exact prompts or token IDs, settings, and scoring code with their results. Full accuracy is a valid outcome. Define the protocol before the main run and report all frozen cells.
+Logan's follow-up requires changes to fixture generation and scoring beyond the current needle.py CLI. Each owner should keep the new task clearly identified and save the exact prompts or token IDs, settings, and scoring code with their results. Full accuracy is a valid outcome. Define the protocol before the main run and report all frozen cells.
 
 ### GPU and environment consistency
 
-For each experiment, run the native BF16 and FP8 conditions sequentially on the same GPU in the same Colab allocation, using the same isolated environment. A100-SXM4-40GB is the validated reference GPU. B and C may use different GPU models for their respective accuracy experiments, provided each BF16/FP8 pair stays on one GPU and the hardware is recorded. Run a small paired pilot on any alternative GPU before the main sweep.
+For each experiment, run the native BF16 and FP8 conditions sequentially on the same GPU in the same Colab allocation, using the same isolated environment. A100-SXM4-40GB is the validated reference GPU. Logan and C may use different GPU models for their respective accuracy experiments, provided each BF16/FP8 pair stays on one GPU and the hardware is recorded. Run a small paired pilot on any alternative GPU before the main sweep.
 
 If a Colab interruption leads to a different GPU or rebuilt environment, start a new run directory and rerun both cache conditions for that comparison. Preserve earlier results and identify their run separately. Cross-GPU accuracy results should be labeled by hardware. Direct latency and peak-memory comparisons require matching GPU models, software, workloads, and measurement settings.
 
-Use the following reference configuration for B's and C's retrieval experiments.
+Use the following reference configuration for Logan's and C's retrieval experiments.
 
 | Setting | Validated reference |
 | --- | --- |
@@ -75,8 +75,8 @@ Keep the GPU retrieval environment separate from the CPU requirements.txt enviro
 
 ### Review and integration
 
-- Charles reviews B's experiment configuration and paired results.
-- B reviews Yuheng's prompt construction, missing-answer controls, and scoring.
+- Charles reviews Logan's experiment configuration and paired results.
+- Logan reviews Yuheng's prompt construction, missing-answer controls, and scoring.
 - Yuheng reviews Charles's memory calculations, figure labels, and written claims.
 - Each owner contributes their own figures, methods text, result interpretation, and presentation material.
 - All three review the abstract and final conclusion, verify references, and rehearse transitions. Rotate the final integration work across the paper, figures, and presentation.
@@ -85,7 +85,7 @@ Keep the GPU retrieval environment separate from the CPU requirements.txt enviro
 
 | Date | Deliverable |
 | --- | --- |
-| Nov 18 | Agree on names and ownership. B and Yuheng reproduce a small subset and freeze follow-up pilots. Charles shares the completed setup and result notes. |
+| Nov 18 | Agree on names and ownership. Logan and Yuheng reproduce a small subset and freeze follow-up pilots. Charles shares the completed setup and result notes. |
 | Nov 19–24 | Complete the bounded follow-ups and each owner's first methods/results draft. |
 | Nov 25–28 | Cross-review data, scoring, figures, and related work. |
 | Nov 29–30 | Finalize presentation material and rehearse with approximately equal speaking time. |
@@ -110,9 +110,10 @@ python smoke_test.py
 - `baseline.py` measures cache bytes and prefill time for MHA and GQA.
 - `needle.py` runs token-matched retrieval cases at configurable needle depths and records per-case results.
 - `missing_answer.py` runs the missing-answer control with paired absent and present prompts.
+- `distractor.py` runs retrieval among named distractor records, with an optional NOT FOUND variant.
 - `int8_cache.py` implements CPU INT8 cache storage with FP32 scales and dequantization for attention.
 - `compare.py` checks paired inputs and summarizes accuracy by prompt length and needle depth.
-- `smoke_test.py` checks the CPU retrieval and missing-answer pipelines offline with a random local Qwen2 fixture.
+- `smoke_test.py` checks the CPU retrieval, missing-answer, and distractor pipelines offline with a random local Qwen2 fixture.
 - `cpu-baseline.jsonl` contains the 36 measured runs. The `runs/` directory is ignored by Git. Share new raw results and logs with the team after each run.
 
 ## 1. MHA vs. GQA
@@ -178,6 +179,15 @@ python compare.py runs/pilot-auto.jsonl runs/pilot-fp8_e4m3.jsonl
 
 Use `--gpu-dtype float16` for both conditions if the GPU requires it. Keep both runs on the same GPU, with identical model weights, prompts, vLLM version, and generation settings. Record the resolved cache dtype, scale policy, attention backend, and KV capacity from the logs. If the backend changes with the cache setting, report the result as a comparison of two vLLM configurations. Distinguish theoretical payload and actual cache capacity from total GPU allocation, which can include a preallocated cache pool. GPU FP8 has been verified on A100 using vLLM 0.10.1, V0, and XFormers, with BF16 model weights. See the result links above. needle.py and missing_answer.py set VLLM_USE_V1=0 and VLLM_ATTENTION_BACKEND=XFORMERS unless the environment already defines them.
 
+RTX 50-series GPUs need the CUDA 12.8 build of PyTorch 2.7.1:
+
+```bash
+uv pip install vllm==0.10.1 transformers==4.57.1 torch==2.7.1 \
+  --extra-index-url https://download.pytorch.org/whl/cu128 --index-strategy unsafe-best-match
+```
+
+On these GPUs xFormers 0.0.31 selects its FlashAttention-3 kernel, which returns wrong values and makes every answer `!!!!!!!!!!!!!!!!`. needle.py disables that kernel on GPUs newer than Hopper; the A100 path is unchanged.
+
 ## 4. Early-position retrieval and missing-answer control
 
 Both follow-ups use the GPU reference configuration above. They ran on Modal with an NVIDIA A100-SXM4-40GB. Before them, a [reproduction of the Qwen pilot](results/yuheng-a100-repro-20261123/README.md) on the same platform matched all 15 prompts and answers of the original run in both cache conditions.
@@ -224,6 +234,42 @@ In compare.py output, rows with depth null are absent prompts and rows with dept
 | 4,096 | NOT FOUND 10/10 | code 10/10 |
 
 Both cache conditions produce identical answers on all 40 prompts, and no answer contains an invented code. At 512 tokens the instruction leads the model to answer NOT FOUND on half of the prompts that contain the code, so perfect abstention on absent prompts partly reflects a bias toward NOT FOUND. FP8 does not change abstention or retrieval in this control. [Results](results/yuheng-a100-missing-20261123/README.md)
+
+## 5. Distractor retrieval
+
+The archive holds many named records in one sentence format, each with its own six-digit code, and the question asks for the code of one of them. Names are two words from fixed lists (1,024 combinations), so distractors can share a word with the target. The number of records, including the target, is `round(length × records-per-1k / 1000)`.
+
+> The verification code for the Grove Meadow record is 224906.
+>
+> Question: What is the verification code for the Grove Meadow record? Reply with only the code.
+
+Record placement is a grid axis. With `--placement sentence`, the target goes at the sentence boundary nearest each depth, distractors go at random sentence boundaries, and filler stays in whole sentences, so a prompt is up to 15 tokens shorter than its nominal length (`prompt_tokens` records the real count). With `--placement token`, records go at exact token offsets and prompts have exactly the nominal length, as in needle.py, so records split filler sentences. Distractors keep their positions at every depth of a trial. With `--not-found` the question also allows NOT FOUND, and each trial adds a prompt without the target record.
+
+Answers are classified as target_code, distractor_code (another record's code), other_code (any other six-digit number), abstain, or other.
+
+The grid crosses two placements, the plain and NOT FOUND tasks, and densities of 4, 8, and 16 records per 1,000 tokens, at depths of 10%, 50%, and 90%. The pilot runs it at 512 tokens with five trials and seed 226. The main grid uses seven lengths, 20 trials, and seed 2026.
+
+```bash
+LENGTHS="512"; TRIALS=5; SEED=226  # pilot
+# LENGTHS="512 1024 2048 4096 8192 16384 32752"; TRIALS=20; SEED=2026  # main grid
+for placement in sentence token; do
+  for task in "" "--not-found"; do
+    for density in 4 8 16; do
+      name="${placement}${task:+-notfound}-d${density}"
+      for cache in auto fp8_e4m3; do
+        python distractor.py --revision "$MODEL_REV" --cache "$cache" --gpu-dtype bfloat16 \
+          --lengths $LENGTHS --trials "$TRIALS" --seed "$SEED" --placement "$placement" $task \
+          --records-per-1k "$density" --logprobs 5 \
+          --output "runs/${name}-${cache}.jsonl" > "runs/${name}-${cache}.log" 2>&1 || break
+      done
+      python compare.py "runs/${name}-auto.jsonl" "runs/${name}-fp8_e4m3.jsonl" \
+        > "runs/${name}-comparison.jsonl"
+    done
+  done
+done
+```
+
+`--logprobs 5` also saves each generated token's log-probability and its five most likely alternatives; it does not change the answers. `--dump-prompts FILE` writes the token IDs and text of every prompt, with or without a model run. Add `--gpu-memory-utilization 0.8` if a desktop shares the GPU. In compare.py output, rows with depth null are prompts without the target record.
 
 ## Related work
 
