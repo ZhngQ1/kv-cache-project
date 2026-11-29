@@ -33,7 +33,11 @@ def later_token_shifts(before, after):
 def summarize(root):
     for baseline_path in sorted(root.glob("*-auto.jsonl")):
         quantized_path = baseline_path.with_name(baseline_path.name.replace("-auto.", "-fp8_e4m3."))
-        baseline, quantized = load(baseline_path), load(quantized_path)
+        baseline = load(baseline_path)
+        # Skip other tasks' runs that share the folder.
+        if not str(next(iter(baseline.values())).get("task", "")).startswith("distractor"):
+            continue
+        quantized = load(quantized_path)
         if baseline.keys() != quantized.keys():
             raise ValueError(f"{baseline_path.name} and {quantized_path.name} hold different cases.")
         groups = defaultdict(list)
