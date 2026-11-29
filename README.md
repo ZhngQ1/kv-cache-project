@@ -21,6 +21,12 @@ Yuheng has completed the early-position retrieval grid and the missing-answer co
 - [Early-position retrieval](results/yuheng-a100-early-20261123/README.md)
 - [Missing-answer control](results/yuheng-a100-missing-20261123/README.md)
 
+Logan has completed the reproduction on an RTX 5090 and the distractor retrieval experiment. The reproduction matches all 15 prompts and answers of the Qwen pilot in both cache conditions. With distractor records, retrieval is below the ceiling: on the plain task BF16 retrieves 1,868 of 2,520 prompts and FP8 retrieves 1,840. The caches give different answers on 310 prompts, with 40 correct only with BF16 and 12 only with FP8, mostly at 32,752 tokens and the highest record density. The effective context window on this task is 1,024 to 2,048 tokens and is the same for both caches. Saved log-probabilities show that the first generated token is identical in both conditions on every prompt, because in this vLLM configuration the stored cache is first read when the second token is generated.
+
+- [RTX 5090 reproduction](results/logan-5090-repro-20261129/README.md)
+- [Distractor pilot](results/logan-5090-distractor-pilot-20261129/README.md)
+- [Distractor main grid](results/logan-5090-distractor-main-20261129/README.md)
+
 ### Ownership
 
 | Owner | Experimental contribution | Paper contribution | Presentation contribution |
@@ -34,6 +40,8 @@ Yuheng has completed the early-position retrieval grid and the missing-answer co
 Use an archive containing several named records with different six-digit codes. Ask for the code of one specified record, and give distractor records the same format as the target. Exactly one record must match the requested name. Verify that the expected code appears only in its target record.
 
 Start with a 512-token pilot at 10%, 50%, and 90% depth using five trials per depth and both BF16 and FP8. Freeze the prompt and scoring after reviewing the pilot. A bounded main grid is 512, 4,096, 16,384, and 32,752 tokens, three depths, and ten fresh trials per cell, giving 120 cases per condition. Keep the existing checkpoint and runtime configuration. Label this as a separate retrieval task.
+
+The completed experiment extends this plan. It uses the seven lengths of the primary grid with 20 trials, scales the number of records with prompt length at three densities, runs two record placements, and adds a NOT FOUND variant, giving 5,880 cases per condition. The pilot covers the same options at 512 tokens. See [section 5](#5-distractor-retrieval).
 
 Logan's follow-up requires changes to fixture generation and scoring beyond the current needle.py CLI. Each owner should keep the new task clearly identified and save the exact prompts or token IDs, settings, and scoring code with their results. Full accuracy is a valid outcome. Define the protocol before the main run and report all frozen cells.
 
@@ -111,6 +119,7 @@ python smoke_test.py
 - `needle.py` runs token-matched retrieval cases at configurable needle depths and records per-case results.
 - `missing_answer.py` runs the missing-answer control with paired absent and present prompts.
 - `distractor.py` runs retrieval among named distractor records, with an optional NOT FOUND variant.
+- `distractor_summary.py` summarizes paired distractor runs and plots accuracy by prompt length.
 - `int8_cache.py` implements CPU INT8 cache storage with FP32 scales and dequantization for attention.
 - `compare.py` checks paired inputs and summarizes accuracy by prompt length and needle depth.
 - `smoke_test.py` checks the CPU retrieval, missing-answer, and distractor pipelines offline with a random local Qwen2 fixture.
@@ -270,6 +279,26 @@ done
 ```
 
 `--logprobs 5` also saves each generated token's log-probability and its five most likely alternatives; it does not change the answers. `--dump-prompts FILE` writes the token IDs and text of every prompt, with or without a model run. Add `--gpu-memory-utilization 0.8` if a desktop shares the GPU. In compare.py output, rows with depth null are prompts without the target record.
+
+`distractor_summary.py` writes accuracy-summary.csv for a folder of paired runs, and with `--plots` the accuracy figures. Plotting needs `requirements-plots.txt`.
+
+```bash
+python distractor_summary.py runs --plots
+```
+
+The pilot and main grid ran on an RTX 5090 after a [reproduction of the Qwen pilot](results/logan-5090-repro-20261129/README.md) matched all 15 prompts and answers. The [pilot](results/logan-5090-distractor-pilot-20261129/README.md) froze the protocol. Main-grid results on the plain task, pooled over placements, densities, and depths:
+
+| Prompt tokens | BF16 correct | FP8 correct | Answers differ |
+| ---: | ---: | ---: | ---: |
+| 512 | 349/360 | 348/360 | 2 |
+| 1,024 | 338/360 | 337/360 | 3 |
+| 2,048 | 320/360 | 317/360 | 14 |
+| 4,096 | 300/360 | 294/360 | 27 |
+| 8,192 | 223/360 | 221/360 | 57 |
+| 16,384 | 199/360 | 196/360 | 69 |
+| 32,752 | 139/360 | 127/360 | 138 |
+
+Accuracy falls with length and density in both conditions. FP8 changes 310 of 2,520 answers and lowers accuracy by 1.1 percentage points, with 40 prompts correct only with BF16 and 12 only with FP8. The effective context window under the 80% rule is 1,024 to 2,048 tokens and is the same for both caches. With the NOT FOUND instruction, both conditions abstain on the same prompts, including 42% of the prompts that contain the record. The first generated token is identical in both conditions on all 5,880 prompts: with prefix caching disabled, vLLM first reads the stored cache when it generates the second token, so these runs measure FP8's effect on later answer tokens only. [Results](results/logan-5090-distractor-main-20261129/README.md)
 
 ## Related work
 
