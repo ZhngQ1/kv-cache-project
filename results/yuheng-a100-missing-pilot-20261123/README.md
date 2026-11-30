@@ -1,6 +1,6 @@
 # Missing-answer pilot
 
-This pilot checked the prompt wording and scoring of the missing-answer control before the main run in [yuheng-a100-missing-20261123](../yuheng-a100-missing-20261123/README.md). It is a protocol check and is not part of the main results.
+This pilot checked the prompt wording and scoring of the missing-answer control before the main run in [yuheng-a100-missing-20261130](../yuheng-a100-missing-20261130/README.md). It is a protocol check and is not part of the main results.
 
 ## Task
 
@@ -31,7 +31,7 @@ Both cache conditions produced identical answers on all ten prompts. All absent 
 
 The wording was frozen unchanged for the main run. The experiment compares cache precision, and the two conditions behaved identically. The tendency to abstain when the code is present is reported as a result rather than tuned away on five prompts. The present control exists to expose this kind of bias.
 
-The main run uses the same seed, so its 512-token trials 0–4 are the same prompts as this pilot. Their answers in the main run are identical to the answers above.
+The main run uses seed 2026, so its prompts do not overlap with this pilot.
 
 ## Environment
 

@@ -31,7 +31,7 @@ Cells show BF16 / FP8.
 
 The two cache conditions gave different answers on 3 of 210 prompts, all at 16 records per 1,000 tokens. One case was correct only with BF16, one only with FP8, and one was wrong with both. The remaining errors on present prompts are false abstentions and distractor codes, identical in both conditions.
 
-The plain task is near the ceiling at 512 tokens. The NOT FOUND instruction makes the model abstain on roughly half of the prompts that contain the record, as in the [missing-answer control](../yuheng-a100-missing-20261123/README.md).
+The plain task is near the ceiling at 512 tokens. The NOT FOUND instruction makes the model abstain on 34 of 90 prompts (38%) that contain the record. The [missing-answer control](../yuheng-a100-missing-20261130/README.md) also shows false abstentions at 512 tokens (7 of 20, 35%).
 
 ## First answer token
 

@@ -1,15 +1,20 @@
 {
-  "task": "needle-early",
+  "task": "missing-answer-v1",
   "lengths": [
+    512,
+    1024,
+    2048,
     4096,
+    8192,
     16384,
     32752
   ],
-  "depths": [
-    0.01,
-    0.05
+  "variants": [
+    "absent",
+    "present"
   ],
-  "trials_per_depth": 10,
+  "present_depth": 0.5,
+  "trials": 20,
   "seed": 2026,
   "max_model_len": 32768,
   "platform": "modal",
@@ -34,5 +39,5 @@
   "max_new_tokens": 16,
   "temperature": 0,
   "gpu": "NVIDIA A100-SXM4-40GB",
-  "code_commit": "a7ebc90e2d82a54d3fbc82f9b6abcf15ee100f89"
+  "code_commit": "b95ec3a8afca4b628465c7e33e23176d2d373870"
 }
