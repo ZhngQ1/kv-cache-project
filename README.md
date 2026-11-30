@@ -15,11 +15,11 @@ Charles has completed the controlled CPU MHA/GQA baseline, the A100 FP16 benchma
 - [Primary retrieval grid](results/qwen-a100-full-20261117/README.md)
 - [Long-context extension and combined results](results/qwen-a100-long-20261117/README.md)
 
-Yuheng has completed the early-position retrieval grid and the missing-answer control. With the needle at 1% and 5% depth in prompts of 4,096 to 32,752 tokens, both cache conditions achieve 60/60 exact matches. In the missing-answer control, both conditions answer NOT FOUND on all 20 prompts without a code. On the paired prompts that contain the code, both conditions retrieve 15/20 and answer NOT FOUND on the other five, all at 512 tokens. BF16 and FP8 produce identical answers in every run.
+Yuheng has completed the early-position retrieval grid and the missing-answer control. With the needle at 1% and 5% depth in prompts of 4,096 to 32,752 tokens, both cache conditions achieve 120/120 exact matches. In the missing-answer control, which covers seven lengths from 512 to 32,752 tokens, both conditions answer NOT FOUND on all 140 prompts without a code. On the paired prompts that contain the code, both conditions retrieve 133/140 and answer NOT FOUND on the other seven, all at 512 tokens. BF16 and FP8 produce identical answers in every run.
 
 - [Missing-answer pilot](results/yuheng-a100-missing-pilot-20261123/README.md)
-- [Early-position retrieval](results/yuheng-a100-early-20261123/README.md)
-- [Missing-answer control](results/yuheng-a100-missing-20261123/README.md)
+- [Early-position retrieval](results/yuheng-a100-early-20261130/README.md)
+- [Missing-answer control](results/yuheng-a100-missing-20261130/README.md)
 
 Logan has completed the reproduction on an RTX 5090 and the distractor retrieval experiment. The reproduction matches all 15 prompts and answers of the Qwen pilot in both cache conditions. With distractor records, retrieval is below the ceiling: on the plain task BF16 retrieves 1,868 of 2,520 prompts and FP8 retrieves 1,840. The caches give different answers on 310 prompts, with 40 correct only with BF16 and 12 only with FP8, mostly at 32,752 tokens and the highest record density. The effective context window on this task is 1,024 to 2,048 tokens and is the same for both caches. Saved log-probabilities show that the first generated token is identical in both conditions on every prompt, because in this vLLM configuration the stored cache is first read when the second token is generated.
 
@@ -199,22 +199,22 @@ On these GPUs xFormers 0.0.31 selects its FlashAttention-3 kernel, which returns
 
 ## 4. Early-position retrieval and missing-answer control
 
-Both follow-ups use the GPU reference configuration above. They ran on Modal with an NVIDIA A100-SXM4-40GB. Before them, a [reproduction of the Qwen pilot](results/yuheng-a100-repro-20261123/README.md) on the same platform matched all 15 prompts and answers of the original run in both cache conditions.
+Both follow-ups use the GPU reference configuration above. They ran on Modal with an NVIDIA A100-SXM4-40GB. With prefix caching disabled, vLLM first reads the stored cache when it generates the second token, so the first generated token does not use the FP8 cache. Before these runs, a [reproduction of the Qwen pilot](results/yuheng-a100-repro-20261123/README.md) on the same platform matched all 15 prompts and answers of the original run in both cache conditions.
 
 ### Early-position retrieval
 
-This experiment repeats the single-needle task with the needle at 1% and 5% of the filler tokens. The prompt text and scoring are unchanged. It uses seed 2026, so its ten trials share codes and archive text with trials 0–9 of the primary grid, and only the needle position differs.
+This experiment repeats the single-needle task with the needle at 1% and 5% of the filler tokens. The prompt text and scoring are unchanged. It uses seed 2026, so its 20 trials share codes and archive text with trials 0–19 of the primary grid, and only the needle position differs.
 
 ```bash
 for cache in auto fp8_e4m3; do
   python needle.py --revision "$MODEL_REV" --cache "$cache" --gpu-dtype bfloat16 \
-    --lengths 4096 16384 32752 --depths 0.01 0.05 --trials 10 --seed 2026 --task needle-early \
+    --lengths 4096 16384 32752 --depths 0.01 0.05 --trials 20 --seed 2026 --task needle-early \
     --output "runs/early-${cache}.jsonl" > "runs/early-${cache}.log" 2>&1 || break
 done
 python compare.py runs/early-auto.jsonl runs/early-fp8_e4m3.jsonl
 ```
 
-Both cache conditions achieve 60/60 exact matches. The earliest needle starts at token 69 of a 4,096-token prompt. In the 32,752-token prompts at 1% depth, the needle starts at token 356 and is followed by more than 32,000 tokens. Together with the primary grid, the same trials are retrieved at all five tested depths. Both caches support an effective context window of at least 32,752 tokens on this task, including needles near the start of the prompt. No failure boundary was observed. [Results](results/yuheng-a100-early-20261123/README.md)
+Both cache conditions achieve 120/120 exact matches. The earliest needle starts at token 69 of a 4,096-token prompt. In the 32,752-token prompts at 1% depth, the needle starts at token 356 and is followed by more than 32,000 tokens. Together with the primary grid, the same trials are retrieved at all five tested depths. Both caches support an effective context window of at least 32,752 tokens on this task, including needles near the start of the prompt. No failure boundary was observed. [Results](results/yuheng-a100-early-20261130/README.md)
 
 ### Missing-answer control
 
@@ -225,11 +225,12 @@ Each trial produces two prompts of the same length that share the synthetic arch
 Answers are classified as abstain (NOT FOUND in any letter case, optional final period), target_code, other_code (another six-digit number), or other. Abstention and retrieval are scored separately. The wording was frozen after a [five-trial pilot](results/yuheng-a100-missing-pilot-20261123/README.md).
 
 ```bash
-python missing_answer.py --revision "$MODEL_REV" --lengths 512 4096 --trials 10 \
+python missing_answer.py --revision "$MODEL_REV" \
+  --lengths 512 1024 2048 4096 8192 16384 32752 --trials 20 --seed 2026 \
   --dump-prompts runs/missing-prompts.jsonl
 for cache in auto fp8_e4m3; do
   python missing_answer.py --revision "$MODEL_REV" --cache "$cache" --gpu-dtype bfloat16 \
-    --lengths 512 4096 --trials 10 \
+    --lengths 512 1024 2048 4096 8192 16384 32752 --trials 20 --seed 2026 \
     --output "runs/missing-${cache}.jsonl" > "runs/missing-${cache}.log" 2>&1 || break
 done
 python compare.py runs/missing-auto.jsonl runs/missing-fp8_e4m3.jsonl
@@ -239,10 +240,15 @@ In compare.py output, rows with depth null are absent prompts and rows with dept
 
 | Prompt tokens | Absent prompts | Present prompts |
 | ---: | --- | --- |
-| 512 | NOT FOUND 10/10 | code 5/10, NOT FOUND 5/10 |
-| 4,096 | NOT FOUND 10/10 | code 10/10 |
+| 512 | NOT FOUND 20/20 | code 13/20, NOT FOUND 7/20 |
+| 1,024 | NOT FOUND 20/20 | code 20/20 |
+| 2,048 | NOT FOUND 20/20 | code 20/20 |
+| 4,096 | NOT FOUND 20/20 | code 20/20 |
+| 8,192 | NOT FOUND 20/20 | code 20/20 |
+| 16,384 | NOT FOUND 20/20 | code 20/20 |
+| 32,752 | NOT FOUND 20/20 | code 20/20 |
 
-Both cache conditions produce identical answers on all 40 prompts, and no answer contains an invented code. At 512 tokens the instruction leads the model to answer NOT FOUND on half of the prompts that contain the code, so perfect abstention on absent prompts partly reflects a bias toward NOT FOUND. FP8 does not change abstention or retrieval in this control. [Results](results/yuheng-a100-missing-20261123/README.md)
+Both cache conditions produce identical answers on all 280 prompts, and no answer contains an invented code. At 512 tokens the instruction leads the model to answer NOT FOUND on 7 of 20 prompts that contain the code, so perfect abstention on absent prompts at this length partly reflects a bias toward NOT FOUND. From 1,024 tokens on, every absent and present prompt is answered correctly. [Results](results/yuheng-a100-missing-20261130/README.md)
 
 ## 5. Distractor retrieval
 
