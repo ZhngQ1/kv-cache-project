@@ -122,19 +122,40 @@ def vllm_runner(args):
 
     if not torch.cuda.is_available():
         raise RuntimeError("FP8 experiment requires a launch-tested CUDA or ROCm GPU backend.")
+    if torch.version.cuda and torch.cuda.get_device_capability() > (9, 0):
+        # xFormers picks its Hopper-only FlashAttention-3 kernel on newer GPUs, where it returns wrong values.
+        from xformers.ops.fmha import dispatch
+        dispatch._set_use_fa3(False)
     fp8 = args.cache == "fp8_e4m3"
     engine = LLM(
         model=args.model, revision=args.revision, dtype=args.gpu_dtype,
         kv_cache_dtype=args.cache, calculate_kv_scales=fp8, enforce_eager=True,
         max_model_len=max(args.lengths) + GEN_TOKENS, max_num_seqs=1,
         enable_prefix_caching=False,
+        gpu_memory_utilization=getattr(args, "gpu_memory_utilization", 0.9),
     )
-    params = SamplingParams(temperature=0, max_tokens=GEN_TOKENS, seed=args.seed)
+    # Only callers that define args.logprobs ask for token log-probabilities.
+    logprobs = getattr(args, "logprobs", None)
+    params = SamplingParams(temperature=0, max_tokens=GEN_TOKENS, seed=args.seed, logprobs=logprobs)
 
     def run(ids):
         result = engine.generate([{"prompt_token_ids": ids}], params, use_tqdm=False)[0]
         assert result.prompt_token_ids == ids
-        return result.outputs[0].text, {}
+        output = result.outputs[0]
+        if logprobs is None:
+            return output.text, {}
+        # For each generated token: [token ID, text, log-probability] of the chosen token and the
+        # top alternatives, most likely first.
+        return output.text, {
+            "answer_token_ids": list(output.token_ids),
+            "answer_logprobs": [
+                [
+                    [token_id, entry.decoded_token, round(entry.logprob, 6)]
+                    for token_id, entry in sorted(step.items(), key=lambda item: -item[1].logprob)
+                ]
+                for step in output.logprobs
+            ],
+        }
 
     return run, {
         "backend": "vllm", "vllm": version("vllm"), "torch": torch.__version__,

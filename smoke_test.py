@@ -12,6 +12,7 @@ from tokenizers.pre_tokenizers import ByteLevel
 from transformers import PreTrainedTokenizerFast, Qwen2Config, Qwen2ForCausalLM
 
 from compare import compare, load
+import distractor
 from missing_answer import SIX_DIGITS, classify
 from needle import exact_match
 
@@ -119,6 +120,55 @@ def check_missing_answer(root, checkpoint, length=256, trials=2):
     return 2 * trials
 
 
+def check_distractor(root, checkpoint):
+    script = str(HERE / "distractor.py")
+    common = ["--model", str(checkpoint), "--revision", "local-smoke", "--threads", "2"]
+
+    # Prompts only, in both placements: no model is loaded.
+    for placement in ("sentence", "token"):
+        dump = root / f"distractor-{placement}.jsonl"
+        subprocess.run([sys.executable, script, *common, "--lengths", "2000", "--trials", "2",
+                        "--records-per-1k", "4", "--not-found", "--placement", placement,
+                        "--dump-prompts", str(dump)], check=True)
+        prompts = [json.loads(line) for line in dump.read_text().splitlines()]
+        assert [p["variant"] for p in prompts] == ["absent", "present", "present", "present"] * 2
+        for prompt in prompts:
+            present = prompt["variant"] == "present"
+            codes = [code for code, _ in prompt["distractors"]] + [prompt["expected"]] * present
+            assert len(prompt["distractors"]) == prompt["records"] - 1 == 7
+            assert sorted(SIX_DIGITS.findall(prompt["text"])) == sorted(codes)
+            assert len(prompt["token_ids"]) == prompt["prompt_tokens"]
+            archive = prompt["text"].split("Read the archive below.\n\n")[1].split("\nQuestion:")[0]
+            whole = all(line.endswith(".") and line.startswith(("In the ", "The verification code "))
+                        for line in archive.split("\n"))
+            if placement == "sentence":
+                assert whole and 2000 - 100 < prompt["prompt_tokens"] <= 2000
+            else:
+                assert not whole and prompt["prompt_tokens"] == 2000
+
+    # Full runs on both CPU cache paths.
+    for cache in ("fp32", "int8"):
+        subprocess.run([sys.executable, script, *common, "--lengths", "496", "--trials", "2",
+                        "--records-per-1k", "4", "--depths", "0.5", "--cache", cache,
+                        "--output", str(root / f"distractor-{cache}.jsonl")], check=True)
+    fp32, int8 = (load(root / f"distractor-{cache}.jsonl") for cache in ("fp32", "int8"))
+    assert len(fp32) == 2
+    for key, row in fp32.items():
+        assert row["task"] == "distractor-v3" and row["placement"] == "sentence"
+        assert row["prompt_sha256"] == int8[key]["prompt_sha256"]
+        assert row["correct"] == (row["outcome"] == "target_code")
+    assert [s["depth"] for s in compare(fp32, int8)] == [0.5]
+
+    case = {"variant": "present", "expected": "123456", "distractors": [["654321", 40]]}
+    assert distractor.classify("123456.", case) == "target_code"
+    assert distractor.classify("654321", case) == "distractor_code"
+    assert distractor.classify("111111", case) == "other_code"
+    assert distractor.classify("not found.", case) == "abstain"
+    assert distractor.classify("I cannot find it", case) == "other"
+    assert distractor.classify("123456", {**case, "variant": "absent"}) == "other_code"
+    return len(fp32)
+
+
 def main():
     torch.manual_seed(226)
     with TemporaryDirectory() as directory:
@@ -142,9 +192,11 @@ def main():
         check_needle(root, checkpoint)
         check_needle_options(root, checkpoint)
         missing_cases = check_missing_answer(root, checkpoint)
+        distractor_cases = check_distractor(root, checkpoint)
     print(json.dumps({"status": "passed", "offline_paired_cases": 3,
                       "fp32_bytes": 131072, "int8_bytes_with_scales": 40960,
-                      "missing_answer_paired_cases": missing_cases}))
+                      "missing_answer_paired_cases": missing_cases,
+                      "distractor_paired_cases": distractor_cases}))
 
 
 if __name__ == "__main__":
