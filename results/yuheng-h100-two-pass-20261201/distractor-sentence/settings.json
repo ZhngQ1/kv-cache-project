@@ -1,0 +1,59 @@
+{
+  "task": "distractor-v3 (two-pass rerun of logan-5090-distractor-main)",
+  "placement": "sentence",
+  "tasks": [
+    "plain",
+    "not-found"
+  ],
+  "records_per_1k": [
+    4,
+    8,
+    16
+  ],
+  "lengths": [
+    512,
+    1024,
+    2048,
+    4096,
+    8192,
+    16384,
+    32752
+  ],
+  "depths": [
+    0.1,
+    0.5,
+    0.9
+  ],
+  "not_found_variants": [
+    "absent",
+    "present"
+  ],
+  "trials": 20,
+  "seed": 2026,
+  "logprobs": 5,
+  "max_model_len": 32768,
+  "platform": "modal",
+  "model": "Qwen/Qwen2.5-0.5B-Instruct",
+  "revision": "7ae557604adf67be50417f59c2c2f167def9a775",
+  "tokenizer_revision": "7ae557604adf67be50417f59c2c2f167def9a775",
+  "weight_dtype": "bfloat16",
+  "caches": [
+    "auto",
+    "fp8_e4m3"
+  ],
+  "scale_policy": {
+    "auto": "native",
+    "fp8_e4m3": "calculate_kv_scales=True"
+  },
+  "engine": "V0",
+  "attention_backend": "XFORMERS",
+  "enforce_eager": true,
+  "enable_prefix_caching": true,
+  "max_num_seqs": 1,
+  "gpu_memory_utilization": 0.9,
+  "max_new_tokens": 16,
+  "temperature": 0,
+  "first_token": "two-pass: warm-up run, then a scored run that hits the prefix cache, so the first token reads the KV cache",
+  "gpu": "NVIDIA H100 80GB HBM3",
+  "code_commit": "4544255b1bf50dabd574c793b36c607d3a5a82fd"
+}
