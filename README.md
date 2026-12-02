@@ -1,6 +1,8 @@
 # KV Cache Optimization
 
-This course project measures how grouped-query attention (GQA) changes KV cache growth and how cache quantization affects retrieval from long prompts. CPU measurements and A100 vLLM FP8 retrieval runs have been completed. The team plan below assigns the remaining follow-ups, writing, and presentation work.
+This course project measures how grouped-query attention (GQA) changes KV cache growth and how cache quantization affects retrieval from long prompts. CPU measurements and vLLM FP8 retrieval runs have been completed. The team plan below assigns the remaining follow-ups, writing, and presentation work.
+
+> **Note: FP8 retrieval results were rerun.** In the original GPU runs (vLLM 0.10.1, V0, XFormers, prefix caching disabled), the prompt pass attends over the full-precision keys and values and only writes the FP8 copy to the cache. The first generated token is sampled from that pass, so it never read the FP8 cache. Only later tokens did. For this task, the first token decides whether the model answers or abstains, and which record's code it gives. All retrieval experiments (single needle, early position, missing answer, distractor) were rerun on an H100 with [two_pass.py](two_pass.py), so that every answer token reads the FP8 cache. The results below are from the rerun ([results](results/yuheng-h100-two-pass-20261201/README.md)). The original runs are kept for reference. See [section 3](#first-answer-token-and-the-two-pass-runner).
 
 ## Proposed revised team responsibilities
 
@@ -8,24 +10,25 @@ This proposal accounts for completed work as well as remaining tasks. Each membe
 
 ### Completed work
 
-Charles has completed the controlled CPU MHA/GQA baseline, the A100 FP16 benchmark with 20 repeats per condition, and the Qwen BF16/FP8 retrieval evaluation. The primary retrieval grid covers seven prompt lengths from 512 to 32,752 tokens, three depths, and 20 trials per cell. Both cache conditions achieve 420/420 exact matches. Experiment setup, result verification, and figure preparation are part of this contribution.
+Charles has completed the controlled CPU MHA/GQA baseline, the A100 FP16 benchmark with 20 repeats per condition, and the Qwen BF16/FP8 retrieval evaluation. The primary retrieval grid covers seven prompt lengths from 512 to 32,752 tokens, three depths, and 20 trials per cell. Both cache conditions achieve 420/420 exact matches, in the original runs and in the two-pass rerun. Experiment setup, result verification, and figure preparation are part of this contribution.
 
 - [A100 MHA/GQA results](results/charles-a100-fp16-20repeats/README.md)
 - [Qwen pilot](results/qwen-a100-pilot-20261117/README.md)
 - [Primary retrieval grid](results/qwen-a100-full-20261117/README.md)
 - [Long-context extension and combined results](results/qwen-a100-long-20261117/README.md)
 
-Yuheng has completed the early-position retrieval grid and the missing-answer control. With the needle at 1% and 5% depth in prompts of 4,096 to 32,752 tokens, both cache conditions achieve 120/120 exact matches. In the missing-answer control, which covers seven lengths from 512 to 32,752 tokens, both conditions answer NOT FOUND on all 140 prompts without a code. On the paired prompts that contain the code, both conditions retrieve 133/140 and answer NOT FOUND on the other seven, all at 512 tokens. BF16 and FP8 produce identical answers in every run.
+Yuheng has completed the early-position retrieval grid, the missing-answer control, and the two-pass rerun of all retrieval experiments on an H100. With the needle at 1% and 5% depth in prompts of 4,096 to 32,752 tokens, BF16 achieves 120/120 exact matches and FP8 119/120. In the missing-answer control, which covers seven lengths from 512 to 32,752 tokens, both conditions answer NOT FOUND on all 140 prompts without a code. On the paired prompts that contain the code, both conditions retrieve 129/140 and answer NOT FOUND on the other 11, all at 512 tokens. FP8 changes 4 of the 280 answers, all between a code and NOT FOUND at 512 tokens, two in each direction.
 
+- [Two-pass rerun of all retrieval experiments (H100)](results/yuheng-h100-two-pass-20261201/README.md)
 - [Missing-answer pilot](results/yuheng-a100-missing-pilot-20261123/README.md)
-- [Early-position retrieval](results/yuheng-a100-early-20261130/README.md)
-- [Missing-answer control](results/yuheng-a100-missing-20261130/README.md)
+- [Early-position retrieval, original run](results/yuheng-a100-early-20261130/README.md)
+- [Missing-answer control, original run](results/yuheng-a100-missing-20261130/README.md)
 
-Logan has completed the reproduction on an RTX 5090 and the distractor retrieval experiment. The reproduction matches all 15 prompts and answers of the Qwen pilot in both cache conditions. With distractor records, retrieval is below the ceiling: on the plain task BF16 retrieves 1,868 of 2,520 prompts and FP8 retrieves 1,840. The caches give different answers on 310 prompts, with 40 correct only with BF16 and 12 only with FP8, mostly at 32,752 tokens and the highest record density. The effective context window on this task is 1,024 to 2,048 tokens and is the same for both caches. Saved log-probabilities show that the first generated token is identical in both conditions on every prompt, because in this vLLM configuration the stored cache is first read when the second token is generated.
+Logan has completed the reproduction on an RTX 5090 and the distractor retrieval experiment. The reproduction matches all 15 prompts and answers of the Qwen pilot in both cache conditions. With distractor records, retrieval is below the ceiling. In the two-pass rerun, BF16 retrieves 1,874 of 2,520 plain-task prompts and FP8 retrieves 1,748 (−5.0 percentage points). The caches give different answers on 544 prompts, with 173 correct only with BF16 and 47 only with FP8. The gap grows with prompt length. Most FP8 losses give another record's code. With the NOT FOUND instruction, FP8 changes the abstention decision on 323 of 2,520 prompts that contain the record and on 51 of 840 that do not. Saved log-probabilities from the original runs showed that the first generated token was identical in both conditions on every prompt. That finding led to the rerun. In the original runs FP8 lowered plain-task accuracy by only 1.1 percentage points.
 
 - [RTX 5090 reproduction](results/logan-5090-repro-20261129/README.md)
 - [Distractor pilot](results/logan-5090-distractor-pilot-20261129/README.md)
-- [Distractor main grid](results/logan-5090-distractor-main-20261129/README.md)
+- [Distractor main grid, original run](results/logan-5090-distractor-main-20261129/README.md)
 
 ### Ownership
 
@@ -67,7 +70,8 @@ Use the following reference configuration for Logan's and C's retrieval experime
 | Native KV cache | auto, following the BF16 model dtype |
 | Quantized KV cache | fp8_e4m3, with calculate_kv_scales=True |
 | Generation | Greedy, temperature=0, maximum 16 output tokens |
-| Execution | enforce_eager=True, enable_prefix_caching=False, max_num_seqs=1 |
+| Execution | enforce_eager=True, max_num_seqs=1. Original runs: enable_prefix_caching=False. Two-pass rerun: enable_prefix_caching=True through two_pass.py |
+| GPU | Original runs: A100-SXM4-40GB (RTX 5090 for the distractor experiment). Two-pass rerun: H100 80GB HBM3 |
 | GPU memory utilization | 0.90 in both conditions |
 | Engine sequence limit | Same for both conditions in a sweep, covering the longest prompt plus 16 output tokens |
 
@@ -186,7 +190,7 @@ done
 python compare.py runs/pilot-auto.jsonl runs/pilot-fp8_e4m3.jsonl
 ```
 
-Use `--gpu-dtype float16` for both conditions if the GPU requires it. Keep both runs on the same GPU, with identical model weights, prompts, vLLM version, and generation settings. Record the resolved cache dtype, scale policy, attention backend, and KV capacity from the logs. If the backend changes with the cache setting, report the result as a comparison of two vLLM configurations. Distinguish theoretical payload and actual cache capacity from total GPU allocation, which can include a preallocated cache pool. GPU FP8 has been verified on A100 using vLLM 0.10.1, V0, and XFormers, with BF16 model weights. See the result links above. needle.py and missing_answer.py set VLLM_USE_V1=0 and VLLM_ATTENTION_BACKEND=XFORMERS unless the environment already defines them.
+Use `--gpu-dtype float16` for both conditions if the GPU requires it. Keep both runs on the same GPU, with identical model weights, prompts, vLLM version, and generation settings. Record the resolved cache dtype, scale policy, attention backend, and KV capacity from the logs. If the backend changes with the cache setting, report the result as a comparison of two vLLM configurations. Distinguish theoretical payload and actual cache capacity from total GPU allocation, which can include a preallocated cache pool. GPU FP8 has been verified on A100 using vLLM 0.10.1, V0, and XFormers, with BF16 model weights, in the original runs. The two-pass rerun used an H100 (see [below](#first-answer-token-and-the-two-pass-runner)). See the result links above. needle.py and missing_answer.py set VLLM_USE_V1=0 and VLLM_ATTENTION_BACKEND=XFORMERS unless the environment already defines them.
 
 RTX 50-series GPUs need the CUDA 12.8 build of PyTorch 2.7.1:
 
@@ -197,9 +201,36 @@ uv pip install vllm==0.10.1 transformers==4.57.1 torch==2.7.1 \
 
 On these GPUs xFormers 0.0.31 selects its FlashAttention-3 kernel, which returns wrong values and makes every answer `!!!!!!!!!!!!!!!!`. needle.py disables that kernel on GPUs newer than Hopper; the A100 path is unchanged.
 
+### First answer token and the two-pass runner
+
+With prefix caching disabled, each layer writes an FP8 copy of the prompt's keys and values to the cache, but the prompt pass attends over the full-precision originals. The first generated token comes from this pass, so it does not depend on the cache dtype. Decode steps read only the cache, so only the second and later tokens use FP8. The original runs therefore measured FP8 on later answer tokens only. In this task the first token decides between a code and NOT FOUND, and it is the first digit of the code.
+
+[two_pass.py](two_pass.py) runs needle.py, distractor.py, or missing_answer.py with prefix caching enabled, and runs every prompt twice:
+
+1. Clear the prefix cache.
+2. Generate one token. This computes the prompt at full precision and leaves its cache blocks in the prefix cache.
+3. Generate the answer from the same prompt. This run hits those blocks, so the prompt pass reads the earlier tokens from the cache (`PagedAttention.forward_prefix`), and the first answer token depends on the cache dtype.
+
+Only the third step is scored. Both cache settings go through the wrapper, so they use the same kernels. The script takes the target name and that script's own arguments:
+
+```bash
+for cache in auto fp8_e4m3; do
+  python two_pass.py needle --revision "$MODEL_REV" --cache "$cache" --gpu-dtype bfloat16 \
+    --lengths 512 --trials 5 --output "runs/pilot-${cache}.jsonl" \
+    > "runs/vllm-${cache}.log" 2>&1 || break
+done
+python two_pass.py check runs/pilot-auto.jsonl runs/pilot-fp8_e4m3.jsonl
+```
+
+Each record adds `num_cached_tokens`, `recomputed_prompt_tokens`, `answer_token_ids`, and `first_token_reads_cache`. `check` reports how often the first token, its log-probability (with `--logprobs`), and the full answer differ between the two runs. Notes:
+
+- Only full 16-token blocks are cached. The last 1–15 prompt tokens are recomputed at full precision for the first answer token. They are always the end of the question and the chat template. All archive content is read from the cache.
+- On A100 the FP8 run fails: Triton cannot compile the prefix kernel for fp8e4nv on this GPU ("type fp8e4nv not supported in this architecture"). The rerun used an H100. BF16 runs work on A100.
+- vLLM 0.10.1's V1 engine is not an alternative on A100 or RTX 5090. It supports an FP8 KV cache only with FlashAttention 3 on compute capability 9.0, or on 10.0.
+
 ## 4. Early-position retrieval and missing-answer control
 
-Both follow-ups use the GPU reference configuration above. They ran on Modal with an NVIDIA A100-SXM4-40GB. With prefix caching disabled, vLLM first reads the stored cache when it generates the second token, so the first generated token does not use the FP8 cache. Before these runs, a [reproduction of the Qwen pilot](results/yuheng-a100-repro-20261123/README.md) on the same platform matched all 15 prompts and answers of the original run in both cache conditions.
+Both follow-ups use the GPU reference configuration above. The original runs used Modal with an NVIDIA A100-SXM4-40GB and prefix caching disabled, so the first generated token did not use the FP8 cache. Before these runs, a [reproduction of the Qwen pilot](results/yuheng-a100-repro-20261123/README.md) on the same platform matched all 15 prompts and answers of the original run in both cache conditions. The results below are from the [two-pass rerun](results/yuheng-h100-two-pass-20261201/README.md) on an H100, with the same prompts.
 
 ### Early-position retrieval
 
@@ -207,14 +238,14 @@ This experiment repeats the single-needle task with the needle at 1% and 5% of t
 
 ```bash
 for cache in auto fp8_e4m3; do
-  python needle.py --revision "$MODEL_REV" --cache "$cache" --gpu-dtype bfloat16 \
+  python two_pass.py needle --revision "$MODEL_REV" --cache "$cache" --gpu-dtype bfloat16 \
     --lengths 4096 16384 32752 --depths 0.01 0.05 --trials 20 --seed 2026 --task needle-early \
     --output "runs/early-${cache}.jsonl" > "runs/early-${cache}.log" 2>&1 || break
 done
 python compare.py runs/early-auto.jsonl runs/early-fp8_e4m3.jsonl
 ```
 
-Both cache conditions achieve 120/120 exact matches. The earliest needle starts at token 69 of a 4,096-token prompt. In the 32,752-token prompts at 1% depth, the needle starts at token 356 and is followed by more than 32,000 tokens. Together with the primary grid, the same trials are retrieved at all five tested depths. Both caches support an effective context window of at least 32,752 tokens on this task, including needles near the start of the prompt. No failure boundary was observed. [Results](results/yuheng-a100-early-20261130/README.md)
+BF16 achieves 120/120 exact matches and FP8 119/120. The one FP8 error is a wrong digit (389625 instead of 399625) at 4,096 tokens and 5% depth. The earliest needle starts at token 69 of a 4,096-token prompt. In the 32,752-token prompts at 1% depth, the needle starts at token 356 and is followed by more than 32,000 tokens. Together with the primary grid, which scores 420/420 in both conditions, the same trials are retrieved at all five tested depths. Both caches support an effective context window of at least 32,752 tokens on this task, including needles near the start of the prompt. No failure boundary was observed. The original A100 run scored 120/120 in both conditions. [Results](results/yuheng-h100-two-pass-20261201/README.md)
 
 ### Missing-answer control
 
@@ -229,7 +260,7 @@ python missing_answer.py --revision "$MODEL_REV" \
   --lengths 512 1024 2048 4096 8192 16384 32752 --trials 20 --seed 2026 \
   --dump-prompts runs/missing-prompts.jsonl
 for cache in auto fp8_e4m3; do
-  python missing_answer.py --revision "$MODEL_REV" --cache "$cache" --gpu-dtype bfloat16 \
+  python two_pass.py missing_answer --revision "$MODEL_REV" --cache "$cache" --gpu-dtype bfloat16 \
     --lengths 512 1024 2048 4096 8192 16384 32752 --trials 20 --seed 2026 \
     --output "runs/missing-${cache}.jsonl" > "runs/missing-${cache}.log" 2>&1 || break
 done
@@ -240,7 +271,7 @@ In compare.py output, rows with depth null are absent prompts and rows with dept
 
 | Prompt tokens | Absent prompts | Present prompts |
 | ---: | --- | --- |
-| 512 | NOT FOUND 20/20 | code 13/20, NOT FOUND 7/20 |
+| 512 | NOT FOUND 20/20 | code 9/20, NOT FOUND 11/20 |
 | 1,024 | NOT FOUND 20/20 | code 20/20 |
 | 2,048 | NOT FOUND 20/20 | code 20/20 |
 | 4,096 | NOT FOUND 20/20 | code 20/20 |
@@ -248,7 +279,7 @@ In compare.py output, rows with depth null are absent prompts and rows with dept
 | 16,384 | NOT FOUND 20/20 | code 20/20 |
 | 32,752 | NOT FOUND 20/20 | code 20/20 |
 
-Both cache conditions produce identical answers on all 280 prompts, and no answer contains an invented code. At 512 tokens the instruction leads the model to answer NOT FOUND on 7 of 20 prompts that contain the code, so perfect abstention on absent prompts at this length partly reflects a bias toward NOT FOUND. From 1,024 tokens on, every absent and present prompt is answered correctly. [Results](results/yuheng-a100-missing-20261130/README.md)
+The table holds for both cache conditions, and no answer contains an invented code. FP8 changes 4 of the 280 answers, all on present prompts at 512 tokens: two switch from NOT FOUND to the code and two from the code to NOT FOUND, so the counts are unchanged. At 512 tokens the instruction leads the model to answer NOT FOUND on 11 of 20 prompts that contain the code, so perfect abstention on absent prompts at this length partly reflects a bias toward NOT FOUND. From 1,024 tokens on, every absent and present prompt is answered correctly. The original A100 run had 7 false NOT FOUND answers at 512 tokens and identical answers in both conditions. The four extra false NOT FOUND answers in the rerun occur with BF16 as well, so they come from the change of GPU and kernel, not from FP8. [Results](results/yuheng-h100-two-pass-20261201/README.md)
 
 ## 5. Distractor retrieval
 
@@ -272,7 +303,7 @@ for placement in sentence token; do
     for density in 4 8 16; do
       name="${placement}${task:+-notfound}-d${density}"
       for cache in auto fp8_e4m3; do
-        python distractor.py --revision "$MODEL_REV" --cache "$cache" --gpu-dtype bfloat16 \
+        python two_pass.py distractor --revision "$MODEL_REV" --cache "$cache" --gpu-dtype bfloat16 \
           --lengths $LENGTHS --trials "$TRIALS" --seed "$SEED" --placement "$placement" $task \
           --records-per-1k "$density" --logprobs 5 \
           --output "runs/${name}-${cache}.jsonl" > "runs/${name}-${cache}.log" 2>&1 || break
@@ -292,19 +323,23 @@ done
 python distractor_summary.py runs --plots
 ```
 
-The pilot and main grid ran on an RTX 5090 after a [reproduction of the Qwen pilot](results/logan-5090-repro-20261129/README.md) matched all 15 prompts and answers. The [pilot](results/logan-5090-distractor-pilot-20261129/README.md) froze the protocol. Main-grid results on the plain task, pooled over placements, densities, and depths:
+The pilot and the original main grid ran on an RTX 5090 after a [reproduction of the Qwen pilot](results/logan-5090-repro-20261129/README.md) matched all 15 prompts and answers. The [pilot](results/logan-5090-distractor-pilot-20261129/README.md) froze the protocol. The main grid was rerun on an H100 with two_pass.py, using the same prompts. Results on the plain task, pooled over placements, densities, and depths:
 
 | Prompt tokens | BF16 correct | FP8 correct | Answers differ |
 | ---: | ---: | ---: | ---: |
-| 512 | 349/360 | 348/360 | 2 |
-| 1,024 | 338/360 | 337/360 | 3 |
-| 2,048 | 320/360 | 317/360 | 14 |
-| 4,096 | 300/360 | 294/360 | 27 |
-| 8,192 | 223/360 | 221/360 | 57 |
-| 16,384 | 199/360 | 196/360 | 69 |
-| 32,752 | 139/360 | 127/360 | 138 |
+| 512 | 348/360 | 346/360 | 5 |
+| 1,024 | 337/360 | 332/360 | 17 |
+| 2,048 | 318/360 | 319/360 | 24 |
+| 4,096 | 302/360 | 277/360 | 75 |
+| 8,192 | 226/360 | 189/360 | 116 |
+| 16,384 | 196/360 | 175/360 | 131 |
+| 32,752 | 147/360 | 110/360 | 176 |
 
-Accuracy falls with length and density in both conditions. FP8 changes 310 of 2,520 answers and lowers accuracy by 1.1 percentage points, with 40 prompts correct only with BF16 and 12 only with FP8. The effective context window under the 80% rule is 1,024 to 2,048 tokens and is the same for both caches. With the NOT FOUND instruction, both conditions abstain on the same prompts, including 42% of the prompts that contain the record. The first generated token is identical in both conditions on all 5,880 prompts: with prefix caching disabled, vLLM first reads the stored cache when it generates the second token, so these runs measure FP8's effect on later answer tokens only. [Results](results/logan-5090-distractor-main-20261129/README.md)
+Accuracy falls with length and density in both conditions. FP8 changes 544 of 2,520 answers and lowers accuracy by 5.0 percentage points (1,874/2,520 to 1,748/2,520), with 173 prompts correct only with BF16 and 47 only with FP8. The gap grows from 4,096 tokens on. In 96 of the 173 losses, FP8 gives another record's code. In 92 of these, the first digit already differs, so FP8 changes which record is selected. Under the 80% rule, the effective context window across the six configurations is 1,024 to 4,096 tokens with BF16 and 512 to 2,048 with FP8. Each cell has 20 trials, so this metric moves with one or two cases.
+
+With the NOT FOUND instruction, BF16 answers NOT FOUND on 1,051 of 2,520 prompts that contain the record (42%) and FP8 on 1,020 (40%). FP8 changes the abstention decision on 323 of these prompts. On the 840 prompts without the record, BF16 answers NOT FOUND on 679 and FP8 on 662. FP8 gives a code where BF16 abstains on 34 of them, and the reverse happens on 17.
+
+The original runs, in which the first answer token did not read the FP8 cache, changed 310 of 2,520 plain-task answers and lowered accuracy by 1.1 percentage points. Abstention was identical in both conditions there. [Results](results/yuheng-h100-two-pass-20261201/README.md) · [Original run](results/logan-5090-distractor-main-20261129/README.md)
 
 ## Related work
 
