@@ -46,7 +46,7 @@ FP8 provides twice the block count at the same budget. The script does not measu
 
 Moving the needle to the start of the prompt did not reduce retrieval in either cache condition.
 
-The grid has a ceiling effect. With 20 trials per cell and no failures, a one-sided 95% exact binomial bound limits the per-cell failure rate to about 14%. The six cells reuse the same 20 codes, and cells at the same length share archive text, so the 120 cases are not independent draws. The task contains one salient needle in synthetic background sentences. FP8 quantizes cached keys and values but does not evict tokens. Eviction methods such as StreamingLLM or H₂O could lose an early needle and were not tested.
+The grid has a ceiling effect. With 20 trials per cell and no failures, a one-sided 95% exact binomial bound limits the per-cell failure rate to about 14%. The six cells reuse the same 20 codes, and cells at the same length share archive text, so the 120 cases are not independent draws. The task contains one salient needle in synthetic background sentences. FP8 quantizes cached keys and values but does not evict tokens.
 
 ## Files
 
