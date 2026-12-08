@@ -176,6 +176,9 @@ def main():
     parser.add_argument("--depths", type=float, nargs="+", default=list(DEPTHS),
                         help="Needle positions as fractions of the filler tokens")
     parser.add_argument("--task", help="Optional experiment label; stored in every record only when given")
+    parser.add_argument("--logprobs", type=int,
+                        help="Also save each generated token's log-probability and this many top "
+                             "alternatives (vLLM caches only)")
     parser.add_argument("--threads", type=int, default=4)
     parser.add_argument("--seed", type=int, default=226)
     parser.add_argument("--gpu-dtype", choices=["bfloat16", "float16"], default="bfloat16")
@@ -187,6 +190,8 @@ def main():
         parser.error("lengths must be unique")
     if len(set(args.depths)) != len(args.depths) or not all(0 <= d <= 1 for d in args.depths):
         parser.error("depths must be unique values between 0 and 1")
+    if args.logprobs is not None and (args.logprobs < 1 or args.cache in ("fp32", "int8")):
+        parser.error("--logprobs needs a positive count and a vLLM cache setting")
     tokenizer = AutoTokenizer.from_pretrained(args.model, revision=args.revision)
     if args.cache in ("fp32", "int8"):
         run, metadata = cpu_runner(args, tokenizer)
