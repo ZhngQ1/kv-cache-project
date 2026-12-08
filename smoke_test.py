@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+import types
 
 import torch
 from tokenizers import Tokenizer, decoders
@@ -13,6 +14,7 @@ from transformers import PreTrainedTokenizerFast, Qwen2Config, Qwen2ForCausalLM
 
 from compare import compare, load
 import distractor
+import kv_sim
 from missing_answer import SIX_DIGITS, classify
 from needle import exact_match
 
@@ -70,6 +72,65 @@ def check_needle_options(root, checkpoint):
     rows = list(load(output).values())
     assert sorted(row["depth"] for row in rows) == [0.01, 0.05]
     assert {row["task"] for row in rows} == {"needle-early"}
+
+
+def check_kv_sim(root, checkpoint):
+    """Simulated INT4 cache: the quantizer, the cache-write patch (against a stand-in vLLM module),
+    the --logprobs guard in needle.py, and the compare.py pair."""
+    torch.manual_seed(0)
+    x = (torch.randn(7, 2, 64) * torch.linspace(0.1, 40, 64)).to(torch.bfloat16)
+    x[0, 0, :32] = 3.0  # constant group
+    original = x.clone()
+    q = kv_sim.fake_quantize(x, 4, 32)
+    assert q.shape == x.shape and q.dtype == x.dtype and torch.equal(x, original)
+    assert torch.equal(q[0, 0, :32], x[0, 0, :32])
+    groups, quantized = x.float().reshape(7, 2, 2, 32), q.float().reshape(7, 2, 2, 32)
+    step = (groups.amax(-1) - groups.amin(-1)) / 15
+    error = (groups - quantized).abs().amax(-1)
+    # Half a step, plus BF16 rounding of the output and FP16 rounding of scale and minimum.
+    assert (error <= 0.5 * step + groups.abs().amax(-1) / 64 + 1e-3).all()
+    assert max(len(set(group.tolist())) for group in quantized.reshape(-1, 32)) <= 16
+    assert (kv_sim.fake_quantize(x, 2, 32).float() - x.float()).abs().mean() > (q.float() - x.float()).abs().mean()
+
+    calls = []
+
+    class PagedAttention:
+        @staticmethod
+        def write_to_paged_cache(key, value, *args, **kwargs):
+            calls.append((key, value, args, kwargs))
+
+    names = ["vllm", "vllm.attention", "vllm.attention.ops", "vllm.attention.ops.paged_attn"]
+    saved = {name: sys.modules.get(name) for name in names}
+    try:
+        for name in names:
+            sys.modules[name] = types.ModuleType(name)
+        sys.modules["vllm.attention.ops.paged_attn"].PagedAttention = PagedAttention
+        stats = kv_sim.install(4, 32)
+        key, value = x.clone(), (x * 2).clone()
+        PagedAttention.write_to_paged_cache(key, value, "key_cache", "value_cache", kv_cache_dtype="auto")
+    finally:
+        for name, module in saved.items():
+            if module is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = module
+    (written_key, written_value, args, kwargs), = calls
+    assert torch.equal(key, x) and torch.equal(value, x * 2), "the patch changed the live keys or values"
+    assert torch.equal(written_key, kv_sim.fake_quantize(x, 4, 32))
+    assert torch.equal(written_value, kv_sim.fake_quantize(x * 2, 4, 32))
+    assert args == ("key_cache", "value_cache") and kwargs == {"kv_cache_dtype": "auto"}
+    assert stats["rows"] == 7
+
+    rejected = subprocess.run([
+        sys.executable, str(HERE / "needle.py"), "--model", str(checkpoint), "--revision", "local-smoke",
+        "--cache", "fp32", "--logprobs", "5", "--output", str(root / "rejected.jsonl"),
+    ], capture_output=True)
+    assert rejected.returncode != 0 and b"--logprobs" in rejected.stderr
+
+    row = {"backend": "vllm", "seq_len": 512, "depth": 0.5, "trial": 0, "prompt_sha256": "same"}
+    pairs = ({(512, 0.5, 0): {**row, "cache": "auto", "correct": True}},
+             {(512, 0.5, 0): {**row, "cache": "int4_sim", "correct": False}})
+    assert [s["lost"] for s in compare(*pairs)] == [1]
 
 
 def check_missing_answer(root, checkpoint, length=256, trials=2):
@@ -191,6 +252,7 @@ def main():
         Qwen2ForCausalLM(config).save_pretrained(checkpoint)
         check_needle(root, checkpoint)
         check_needle_options(root, checkpoint)
+        check_kv_sim(root, checkpoint)
         missing_cases = check_missing_answer(root, checkpoint)
         distractor_cases = check_distractor(root, checkpoint)
     print(json.dumps({"status": "passed", "offline_paired_cases": 3,

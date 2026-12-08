@@ -21,6 +21,8 @@ def compare(baseline, quantized):
         raise ValueError("Runs must contain the same non-empty set of cases.")
     groups = defaultdict(list)
     expected_pairs = {("transformers", "fp32", "int8"), ("vllm", "auto", "fp8_e4m3")}
+    # Simulated low-bit caches from kv_sim.py.
+    expected_pairs |= {("vllm", "auto", f"int{bits}_sim") for bits in range(2, 9)}
     pairs = set()
     for key, before in baseline.items():
         after = quantized[key]
