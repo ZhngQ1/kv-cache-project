@@ -1,0 +1,3 @@
+two-pass runs: [True]
+50 paired cases: first token differs in 6, answer differs in 28
+first-token log-probability differs in 50

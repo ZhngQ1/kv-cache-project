@@ -1,0 +1,52 @@
+{
+  "task": "needle-int4-pilot-sim",
+  "lengths": [
+    512,
+    32752
+  ],
+  "depths": [
+    0.01,
+    0.05,
+    0.1,
+    0.5,
+    0.9
+  ],
+  "trials_per_depth": 5,
+  "seed": 226,
+  "logprobs": 5,
+  "max_model_len": 32768,
+  "platform": "modal",
+  "model": "Qwen/Qwen2.5-0.5B-Instruct",
+  "revision": "7ae557604adf67be50417f59c2c2f167def9a775",
+  "tokenizer_revision": "7ae557604adf67be50417f59c2c2f167def9a775",
+  "weight_dtype": "bfloat16",
+  "caches": [
+    "auto",
+    "fp8_e4m3",
+    "int4_sim"
+  ],
+  "scale_policy": {
+    "auto": "native",
+    "fp8_e4m3": "calculate_kv_scales=True",
+    "int4_sim": "simulated: kv_sim.py writes INT4-rounded copies to the BF16 cache"
+  },
+  "engine": "V0",
+  "attention_backend": "XFORMERS",
+  "enforce_eager": true,
+  "enable_prefix_caching": true,
+  "max_num_seqs": 1,
+  "gpu_memory_utilization": 0.9,
+  "max_new_tokens": 16,
+  "temperature": 0,
+  "first_token": "two-pass: warm-up run, then a scored run that hits the prefix cache, so the first token reads the KV cache",
+  "kv_sim": {
+    "bits": 4,
+    "group_size": 32,
+    "rounding": "asymmetric round-to-nearest",
+    "groups": "per token and KV head, along the head dimension",
+    "scale_and_minimum": "float16",
+    "keys": "after RoPE"
+  },
+  "gpu": "NVIDIA H100 80GB HBM3",
+  "code_commit": "701c19b791ae1f78c3438f43bb111389ede97a89"
+}
